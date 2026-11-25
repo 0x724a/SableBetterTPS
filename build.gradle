@@ -1,0 +1,136 @@
+plugins {
+    id 'java-library'
+    id 'idea'
+    id 'net.neoforged.moddev' version '2.0.141'
+}
+
+version = mod_version
+group = mod_group_id
+base.archivesName = "${mod_id}-${minecraft_version}"
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+repositories {
+    mavenCentral()
+    exclusiveContent {
+        forRepository { maven { url = uri('https://moepus.github.io/MixinLite/') } }
+        filter { includeGroup 'org.mixinlite' }
+    }
+    exclusiveContent {
+        forRepository { maven { url = uri('https://cursemaven.com') } }
+        filter { includeGroup 'curse.maven' }
+    }
+}
+configurations {
+    publishedMods { canBeConsumed = false; canBeResolved = true; transitive = false }
+}
+dependencies {
+    publishedMods 'curse.maven:sable-1312371:9043865'
+    publishedMods 'curse.maven:create-328085:7963363'
+}
+def nested = tasks.register('extractModLibraries', Sync) {
+    from({ configurations.publishedMods.files.collect { zipTree(it) } }) {
+        include 'META-INF/jarjar/*.jar'
+        eachFile { path = name }
+        includeEmptyDirs = false
+    }
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+    into layout.buildDirectory.dir('nested-mod-libraries')
+}
+def modLibraries = files(configurations.publishedMods,
+    fileTree(layout.buildDirectory.dir('nested-mod-libraries')) { include '*.jar' }).builtBy(nested)
+
+dependencies {
+    implementation 'org.mixinlite:mixinlite:0.2.0'
+    annotationProcessor 'org.mixinlite:mixinlite:0.2.0'
+    jarJar 'org.mixinlite:mixinlite:0.2.0'
+    testImplementation 'org.mixinlite:mixinlite:0.2.0'
+    compileOnly modLibraries
+    compileOnly 'com.electronwill.night-config:core:3.8.3'
+    compileOnly 'com.electronwill.night-config:toml:3.8.3'
+    testImplementation 'com.electronwill.night-config:core:3.8.3'
+    testImplementation 'com.electronwill.night-config:toml:3.8.3'
+    testImplementation platform('org.junit:junit-bom:5.11.3')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+def mainClasspath = sourceSets.main.output + sourceSets.main.compileClasspath + sourceSets.main.runtimeClasspath
+sourceSets.test {
+    compileClasspath += mainClasspath
+    runtimeClasspath += mainClasspath
+}
+
+neoForge {
+    version = project.neo_version
+    parchment {
+        minecraftVersion = project.parchment_minecraft_version
+        mappingsVersion = project.parchment_mappings_version
+    }
+    mods {
+        "${mod_id}" { sourceSet(sourceSets.main) }
+    }
+}
+
+def generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {
+    def metadata = [mod_id: mod_id, mod_name: mod_name, mod_version: mod_version, mod_authors: mod_authors,
+                    mod_description: mod_description, mod_license: mod_license, loader_version_range: loader_version_range,
+                    neo_version_range: neo_version_range, minecraft_version_range: minecraft_version_range]
+    inputs.properties(metadata)
+    from('src/main/templates') { expand(metadata) }
+    into layout.buildDirectory.dir('generated/sources/modMetadata')
+}
+sourceSets.main.resources.srcDir generateModMetadata
+neoForge.ideSyncTask generateModMetadata
+
+def sableRapierResourcesDir = layout.buildDirectory.dir('generated/resources/sableRapierNatives')
+def fetchSableRapierNatives = tasks.register('fetchSableRapierNatives') {
+    def urlProp = project.property('sable_rapier_release_url').toString()
+    def expectedSha = project.property('sable_rapier_archive_sha256').toString().toLowerCase(Locale.ROOT)
+    inputs.property('url', urlProp)
+    inputs.property('sha256', expectedSha)
+    outputs.dir(sableRapierResourcesDir)
+    doLast {
+        def target = sableRapierResourcesDir.get().file('natives/sable_rapier/sable_rapier_binaries.zip.l4z').asFile
+        def sha256Of = { File file ->
+            def md = java.security.MessageDigest.getInstance('SHA-256')
+            file.withInputStream { input ->
+                byte[] buf = new byte[8192]
+                int n
+                while ((n = input.read(buf)) != -1) md.update(buf, 0, n)
+            }
+            md.digest().collect { String.format('%02x', it) }.join('')
+        }
+        if (target.isFile() && sha256Of(target) == expectedSha) return
+        target.parentFile.mkdirs()
+        def tmp = new File(target.parentFile, target.name + '.part')
+        java.net.URI.create(urlProp).toURL().withInputStream { input -> tmp.withOutputStream { it << input } }
+        def actual = sha256Of(tmp)
+        if (actual != expectedSha) {
+            tmp.delete()
+            throw new GradleException("SHA-256 mismatch for ${urlProp}: expected ${expectedSha}, got ${actual}")
+        }
+        if (!tmp.renameTo(target)) {
+            target.bytes = tmp.bytes
+            tmp.delete()
+        }
+    }
+}
+sourceSets.main.resources.srcDir(fetchSableRapierNatives)
+neoForge.ideSyncTask fetchSableRapierNatives
+
+tasks.named('test', Test) {
+    useJUnitPlatform()
+    inputs.files(fileTree(projectDir) {
+        include '**/*.java', '**/*.lean', '**/*.tla', 'formal/tla/*.cfg'
+        exclude 'build/**', '.gradle/**', '**/.lake/**', '.git/**'
+    })
+}
+tasks.named('jar', Jar) {
+    entryCompression = ZipEntryCompression.STORED
+    from('LICENSE.md')
+}
+
+tasks.withType(AbstractArchiveTask).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}

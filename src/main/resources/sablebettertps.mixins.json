@@ -1,0 +1,36 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.moepus.sablebettertps.mixin",
+  "plugin": "com.moepus.sablebettertps.MixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "rapier.Rapier3DMixin",
+    "rapier.RapierPhysicsPipelineMixin",
+    "rapier.RapierVoxelColliderBakeryMixin",
+    "rapier.RapierContraptionAccess",
+    "rapier.SubLevelPhysicsSystemMixin",
+    "collision.LevelPlotMixin",
+    "collision.LevelReusedVectorsMixin",
+    "collision.SubLevelEntityCollisionMixin",
+    "storage.ServerLevelSaveMixin",
+    "storage.SubLevelStorageMixin",
+    "storage.SubLevelSerializerMixin",
+    "storage.SubLevelDataMixin",
+    "storage.SubLevelHoldingChunkMixin",
+    "storage.SubLevelHoldingChunkMapMixin",
+    "lifecycle.SubLevelContainerLifecycleMixin",
+    "lifecycle.ServerSubLevelContainerLifecycleMixin",
+    "lifecycle.SubLevelContainerAllocationMixin",
+    "compat.create.SchematicPlacePacketMixin",
+    "ticket.PhysicsChunkTicketManagerMixin",
+    "tracking.SubLevelTrackingSystemMixin",
+    "tracking.ServerPlayerTrackingMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "overwrites": {
+    "requireAnnotations": true
+  }
+}
