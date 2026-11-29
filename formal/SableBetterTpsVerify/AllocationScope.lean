@@ -1,9 +1,10 @@
+-- Java-Source: src/main/java/com/moepus/sablebettertps/assembly/SubLevelRemovalOps.java sha256:baf72ae96bffb751f22cd74b0a30cb7fcc37df36098acb357a93d9d1730a06e0
 -- Java-Source: src/main/java/com/moepus/sablebettertps/assembly/RemovalInFlightAccess.java sha256:aaf3990e30f194d6a74ad51edf86de2f1627169cd63a12f76641ef39bde0d412
 -- Java-Source: src/main/java/com/moepus/sablebettertps/assembly/SubLevelAllocationTracker.java sha256:6240799e8111f3b6afab2139d2b6cdcfa835628ea5b81dd4bb06a01810382367
 -- Java-Source: src/main/java/com/moepus/sablebettertps/mixin/compat/create/SchematicPlacePacketMixin.java sha256:93519f6bd8d797b4dad01957c7e7d7d5b9d70c84c02e5335b6c44541d82750d8
--- Java-Source: src/main/java/com/moepus/sablebettertps/mixin/lifecycle/ServerSubLevelContainerLifecycleMixin.java sha256:18c3689fe7c6eeee56a20ba25eba0cf08e878a4bc3ae98213020c8a9332f37c7
+-- Java-Source: src/main/java/com/moepus/sablebettertps/mixin/lifecycle/ServerSubLevelContainerLifecycleMixin.java sha256:6e80627765b8e0508f2fae3532b7ffa878a0853c243becfb33101ce3fd5dc7fb
 -- Java-Source: src/main/java/com/moepus/sablebettertps/mixin/lifecycle/SubLevelContainerAllocationMixin.java sha256:4d2358f2e3f226c8c940cc8da34c942580a1a7e30b59a9163ef8f11ab35b488f
--- Java-Source: src/main/java/com/moepus/sablebettertps/mixin/lifecycle/SubLevelContainerLifecycleMixin.java sha256:ac76853d37bb9fe4c1d8484223acb5ecfe9114606e4a51f532d2cc335f347421
+-- Java-Source: src/main/java/com/moepus/sablebettertps/mixin/lifecycle/SubLevelContainerLifecycleMixin.java sha256:30d61af0a961236d0f3551e84c3954ef639408b6f50da9cfeae3fcf7d703720f
 namespace SableBetterTpsVerify.AllocationScope
 
 -- Scope-based sub-level registration accounting (strictly scoped to sub-level lifecycle, not block inventory moves).

@@ -92,7 +92,7 @@ class TrackingPacketsTest {
     }
 
     static void tracking(Path dir) throws Exception {
-        var node = WovenClasses.bytecode(SubLevelTrackingSystem.class);
+        var node = WovenClasses.bytecode(SubLevelTrackingEngine.class);
         RapierRuntimeTest.assertCall(node, "tick", VeilPacketManager.class, "player",
                 "(Lnet/minecraft/server/level/ServerPlayer;)Lfoundry/veil/api/network/VeilPacketManager$PacketSink;");
         var fixture = fixture();

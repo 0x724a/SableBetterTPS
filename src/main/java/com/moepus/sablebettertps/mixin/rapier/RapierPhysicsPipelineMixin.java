@@ -288,26 +288,7 @@ abstract class RapierPhysicsPipelineMixin implements SafeMotionReader, PoseHarve
      * @reason Reclaim the section on the surface that owns it. */
     @Overwrite
     public void handleChunkSectionRemoval(int x, int y, int z) {
-        var plot = SubLevelContainer.getContainer(level).getPlot(x, z);
-        int owner = plot != null && plot.getSubLevel() instanceof ServerSubLevel ship ? Rapier3D.getID(ship) : -1;
-        RapierBridge.removeOwnedChunk(getSceneHandle(), x, y, z, owner);
-    }
-
-    @Unique
-    private int sablebettertps$worldDescriptor(SectionColliderAccess bakery, SectionColliderAccess.DescriptorTable table,
-                                               LevelChunk chunk, int chunkX, int chunkZ,
-                                               int wx, int wy, int wz, BlockPos.MutableBlockPos scratch) {
-        BlockState state;
-        if (chunk != null && (wx >> 4) == chunkX && (wz >> 4) == chunkZ) {
-            var sec = sablebettertps$nonEmptySection(chunk, wy >> 4);
-            if (sec == null) return 0;
-            state = sec.getBlockState(wx & 15, wy & 15, wz & 15);
-        } else {
-            scratch.set(wx, wy, wz);
-            state = accelerator.getBlockState(scratch);
-        }
-        int d = table.find(state);
-        return d != SectionColliderAccess.MISS_SENTINEL ? d : bakery.sablebettertps$descriptor(accelerator, state);
+        RapierPipelineOps.handleChunkSectionRemoval(level, getSceneHandle(), x, y, z);
     }
 
     /** @author MoePus
@@ -315,55 +296,8 @@ abstract class RapierPhysicsPipelineMixin implements SafeMotionReader, PoseHarve
     @Overwrite
     public void handleBlockChange(SectionPos sectionPos, LevelChunkSection section, int x, int y, int z,
                                   BlockState oldState, BlockState newState) {
-        accelerator.clearCache();
-        int cx = sectionPos.x();
-        int cz = sectionPos.z();
-        x += sectionPos.minBlockX();
-        y += sectionPos.minBlockY();
-        z += sectionPos.minBlockZ();
-        var bakery = (SectionColliderAccess) colliderBakery;
-        var table = bakery.sablebettertps$descriptorTable();
-        var chunk = accelerator.getChunk(cx, cz);
-        var scratch = sablebettertps$positions().acquire();
-        try {
-            long handle = getSceneHandle();
-            for (int i = 0; i <= sablebettertps$directions.length; i++) {
-                boolean center = i == sablebettertps$directions.length;
-                int px = x, py = y, pz = z;
-                if (!center) {
-                    Direction dir = sablebettertps$directions[i];
-                    px += dir.getStepX();
-                    py += dir.getStepY();
-                    pz += dir.getStepZ();
-                }
-                int centerDesc;
-                if (center) {
-                    int d = table.find(newState);
-                    if (d == SectionColliderAccess.MISS_SENTINEL) {
-                        d = bakery.sablebettertps$descriptor(accelerator, newState);
-                        table = bakery.sablebettertps$descriptorTable();
-                    }
-                    centerDesc = d;
-                } else {
-                    centerDesc = sablebettertps$worldDescriptor(bakery, table, chunk, cx, cz, px, py, pz, scratch);
-                }
-                int packed;
-                if ((centerDesc & SectionColliderAccess.CENTER_DYNAMIC_FLAG) == 0) {
-                    packed = centerDesc & SectionColliderAccess.STATIC_MASK;
-                } else {
-                    int xn = sablebettertps$worldDescriptor(bakery, table, chunk, cx, cz, px - 1, py, pz, scratch);
-                    int xp = sablebettertps$worldDescriptor(bakery, table, chunk, cx, cz, px + 1, py, pz, scratch);
-                    int yn = sablebettertps$worldDescriptor(bakery, table, chunk, cx, cz, px, py - 1, pz, scratch);
-                    int yp = sablebettertps$worldDescriptor(bakery, table, chunk, cx, cz, px, py + 1, pz, scratch);
-                    int zn = sablebettertps$worldDescriptor(bakery, table, chunk, cx, cz, px, py, pz - 1, scratch);
-                    int zp = sablebettertps$worldDescriptor(bakery, table, chunk, cx, cz, px, py, pz + 1, scratch);
-                    packed = SectionColliderAccess.packVoxel(centerDesc, xn, xp, yn, yp, zn, zp);
-                }
-                Rapier3D.changeBlock(handle, px, py, pz, packed);
-            }
-        } finally {
-            sablebettertps$positions().release(scratch);
-        }
+        RapierPipelineOps.handleBlockChange(accelerator, (SectionColliderAccess) colliderBakery,
+                sablebettertps$positions(), getSceneHandle(), sectionPos, x, y, z, newState);
     }
 
     @WrapMethod(method = "remove(Ldev/ryanhcode/sable/sublevel/ServerSubLevel;)V")
@@ -393,102 +327,25 @@ abstract class RapierPhysicsPipelineMixin implements SafeMotionReader, PoseHarve
      * @reason Upload colliding sections and the initial transform as one registration. */
     @Overwrite
     public void add(KinematicContraption body) {
-        if (activeContraptions.containsKey(body)) throw new IllegalStateException("Contraption is already registered");
-        var state = new ContraptionTransform(getNextRuntimeID());
-        sablebettertps$sync(body, state, 1);
-        activeContraptions.put(body, state);
-    }
-
-    @Unique private void sablebettertps$upload(long scene, int id, KinematicContraption body, BoundingBox3i b) {
-        if (b.minX > b.maxX || b.minY > b.maxY || b.minZ > b.maxZ) return;
-        var getter = body.sable$blockGetter();
-        var pos = sablebettertps$positions().acquire();
-        int[] blocks = sablebettertps$sections().acquire();
-        try {
-            for (int sy = b.minY >> 4; sy <= b.maxY >> 4; sy++) {
-                int y0 = Math.max(b.minY, sy << 4);
-                int y1 = Math.min(b.maxY, (sy << 4) | 15);
-                for (int sz = b.minZ >> 4; sz <= b.maxZ >> 4; sz++) {
-                    int z0 = Math.max(b.minZ, sz << 4);
-                    int z1 = Math.min(b.maxZ, (sz << 4) | 15);
-                    for (int sx = b.minX >> 4; sx <= b.maxX >> 4; sx++) {
-                        int x0 = Math.max(b.minX, sx << 4);
-                        int x1 = Math.min(b.maxX, (sx << 4) | 15);
-                        boolean nonempty = false;
-                        for (long yl = y0; yl <= y1; yl++) {
-                            int y = (int) yl;
-                            for (long zl = z0; zl <= z1; zl++) {
-                                int z = (int) zl;
-                                for (long xl = x0; xl <= x1; xl++) {
-                                    int x = (int) xl;
-                                    var block = getter.getBlockState(pos.set(x, y, z));
-                                    if (block.isAir()) continue;
-                                    int collider = sablebettertps$collider(block);
-                                    if (collider == 0) continue;
-                                    if (!nonempty) Arrays.fill(blocks, 0);
-                                    nonempty = true;
-                                    blocks[(x & 15) + ((z & 15) << 4) + ((y & 15) << 8)] = packBlockState(VoxelNeighborhoodState.CORNER, collider);
-                                }
-                            }
-                        }
-                        if (nonempty) RapierContraptionAccess.upload(scene, id, sx, sy, sz, blocks);
-                    }
-                }
-            }
-        } finally {
-            sablebettertps$sections().release(blocks);
-            sablebettertps$positions().release(pos);
-        }
+        RapierPipelineOps.addContraption(level, getSceneHandle(), activeContraptions,
+                (SectionColliderAccess) colliderBakery, sablebettertps$sections(), sablebettertps$positions(),
+                body, getNextRuntimeID());
     }
 
     /** @author MoePus
      * @reason Release the native collider under its registered ID. */
     @Overwrite
     public void remove(KinematicContraption body) {
-        var state = activeContraptions.remove(body);
-        if (state != null && state.mountId != null) RapierContraptionAccess.remove(getSceneHandle(), state.id);
+        RapierPipelineOps.removeContraption(getSceneHandle(), activeContraptions, body);
     }
 
     /** @author MoePus
      * @reason Include center of mass and mount in transform comparisons. */
     @Overwrite
     private void updateContraptionPose(KinematicContraption body, double partial) {
-        sablebettertps$sync(body, activeContraptions.get(body), partial);
-    }
-
-    @Unique private void sablebettertps$sync(KinematicContraption body, ContraptionTransform state, double partial) {
-        var mount = (ServerSubLevel) Sable.HELPER.getContaining(level, body.sable$getPosition());
-        long handle = getSceneHandle();
-        var mass = body.sable$getMassTracker();
-        if (mass == null || mass.getCenterOfMass() == null || mount != null
-                && (mount.getMassTracker() == null || mount.getMassTracker().getCenterOfMass() == null)) {
-            if (state.mountId != null) RapierContraptionAccess.remove(handle, state.id);
-            state.mountId = null;
-            return;
-        }
-        int mountId = mount == null ? -1 : Rapier3D.getID(mount);
-        boolean bind = state.mountId == null || state.mountId != mountId;
-        if (!state.update(body, mount, partial, bind)) return;
-        if (bind) {
-            if (state.mountId != null) RapierContraptionAccess.remove(handle, state.id);
-            state.mountId = null;
-            RapierContraptionAccess.create(handle, mountId, state.id, state.pose);
-        }
-        try {
-            if (bind) {
-                var bounds = new BoundingBox3i();
-                body.sable$getLocalBounds(bounds);
-                if (body.sable$shouldCollide()) sablebettertps$upload(handle, state.id, body, bounds);
-                RapierContraptionAccess.bounds(handle, state.id, bounds.minX, bounds.minY, bounds.minZ,
-                        bounds.maxX, bounds.maxY, bounds.maxZ);
-            }
-            RapierContraptionAccess.transform(handle, state.id, state.center, state.pose, state.velocity);
-            if (bind) state.mountId = mountId;
-        } catch (RuntimeException | Error ex) {
-            RapierContraptionAccess.remove(handle, state.id);
-            state.mountId = null;
-            throw ex;
-        }
+        RapierPipelineOps.updateContraptionPose(level, getSceneHandle(), activeContraptions,
+                (SectionColliderAccess) colliderBakery, sablebettertps$sections(), sablebettertps$positions(),
+                body, partial);
     }
 
     @Override
@@ -512,17 +369,7 @@ abstract class RapierPhysicsPipelineMixin implements SafeMotionReader, PoseHarve
     @Overwrite
     public Pose3d readPose(ServerSubLevel body, Pose3d dest) {
         assertBodyValid(body);
-        int id = body.getRuntimeId();
-        if (sablebettertps$states.pose(id, dest)) return dest;
-        var row = new double[13];
-        if (RapierBridge.readBodyStatesBatch(getSceneHandle(), new int[]{id}, 1, row) != 1) {
-            dest.position().set(Double.NaN);
-            dest.orientation().set(Double.NaN, Double.NaN, Double.NaN, Double.NaN);
-        } else {
-            dest.position().set(row[0], row[1], row[2]);
-            dest.orientation().set(row[3], row[4], row[5], row[6]);
-        }
-        return dest;
+        return RapierPipelineOps.readPose(sablebettertps$states, getSceneHandle(), body, dest);
     }
 
     /** @author MoePus
@@ -530,8 +377,7 @@ abstract class RapierPhysicsPipelineMixin implements SafeMotionReader, PoseHarve
     @Overwrite
     public Vector3d getLinearVelocity(PhysicsPipelineBody body, Vector3d dest) {
         assertBodyValid(body);
-        if (!sablebettertps$tryReadBodyMotion(body, dest, null)) dest.zero();
-        return dest;
+        return RapierPipelineOps.getLinearVelocity(this, body, dest);
     }
 
     /** @author MoePus
@@ -539,8 +385,7 @@ abstract class RapierPhysicsPipelineMixin implements SafeMotionReader, PoseHarve
     @Overwrite
     public Vector3d getAngularVelocity(PhysicsPipelineBody body, Vector3d dest) {
         assertBodyValid(body);
-        if (!sablebettertps$tryReadBodyMotion(body, null, dest)) dest.zero();
-        return dest;
+        return RapierPipelineOps.getAngularVelocity(this, body, dest);
     }
 
     @Override

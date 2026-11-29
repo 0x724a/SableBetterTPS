@@ -56,8 +56,9 @@ public class RapierRuntimeTest {
     static void sites(Path dir) throws Exception {
         var pipeline = WovenClasses.bytecode(RapierPhysicsPipeline.class);
         assertCall(pipeline, "handleChunkSectionAddition", Rapier3D.class, "addChunk", "(JIII[IZI)V");
-        assertCall(pipeline, "handleBlockChange", Rapier3D.class, "changeBlock", "(JIIII)V");
-        var bakery = WovenClasses.bytecode(RapierVoxelColliderBakery.class);
+        var ops = WovenClasses.bytecode(RapierPipelineOps.class);
+        assertCall(ops, "handleBlockChange", Rapier3D.class, "changeBlock", "(JIIII)V");
+        var bakery = WovenClasses.bytecode(VoxelMaterialBakery.class);
         assertCall(bakery, "buildPhysicsDataForBlock", dev.ryanhcode.sable.api.block.BlockSubLevelCollisionShape.class,
                 "getSubLevelCollisionShape", "(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/world/level/block/state/BlockState;)Lnet/minecraft/world/phys/shapes/VoxelShape;");
         assertCall(bakery, "buildPhysicsDataForBlock", BlockState.class, "getCollisionShape",

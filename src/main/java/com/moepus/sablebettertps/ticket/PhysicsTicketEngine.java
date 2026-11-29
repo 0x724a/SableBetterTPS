@@ -1,20 +1,28 @@
 // Formal-Spec: formal/SableBetterTpsVerify/PhysicsTicketDelta.lean sha256:064fbad25ae1f78c434a0b3d6370a6aaa2f45b53b35c03eeba9691e2ac97c343
 package com.moepus.sablebettertps.ticket;
 
+import dev.ryanhcode.sable.SableConfig;
 import dev.ryanhcode.sable.api.physics.PhysicsPipeline;
 import dev.ryanhcode.sable.api.sublevel.*;
 import dev.ryanhcode.sable.companion.math.*;
+import dev.ryanhcode.sable.physics.config.dimension_physics.DimensionPhysicsData;
 import dev.ryanhcode.sable.sublevel.*;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
+import dev.ryanhcode.sable.sublevel.system.SubLevelPhysicsSystem;
 import dev.ryanhcode.sable.sublevel.system.ticket.*;
 import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import it.unimi.dsi.fastutil.objects.ObjectArraySet;
 import java.util.*;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.*;
+import net.minecraft.util.Mth;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
+import org.joml.Vector3d;
 
 import static dev.ryanhcode.sable.sublevel.system.ticket.PhysicsChunkTicketManager.isChunkLoadedEnough;
 
@@ -22,6 +30,14 @@ public final class PhysicsTicketEngine implements SubLevelObserver {
     public interface Access {
         PhysicsChunkTicket sablebettertps$enterSection(ServerLevel level, PhysicsPipeline pipeline, SectionPos pos, long now);
         InhabitedChunkTicket sablebettertps$inhabit(ServerLevel level, DistanceManager distance, UUID id, long now, int x, int z);
+    }
+
+    public interface ManagerAccess extends Access {
+        Map<SectionPos, PhysicsChunkTicket> sablebettertps$physicsChunks();
+        Long2ObjectMap<ObjectArraySet<InhabitedChunkTicket>> sablebettertps$forcedInhabitedChunks();
+        void sablebettertps$expireForcedInhabitedChunks(long now, DistanceManager distance);
+        PhysicsChunkTicket sablebettertps$addTicket(Level level, PhysicsPipeline pipeline, SectionPos pos,
+                                                    int x, int y, int z, int index, long now);
     }
 
     private final IdentityHashMap<SubLevel, Footprint> ships = new IdentityHashMap<>();
@@ -363,5 +379,137 @@ public final class PhysicsTicketEngine implements SubLevelObserver {
         }
         f.lastRefreshedTick = now;
         f.hasRefreshed = true;
+    }
+
+    public void update(ManagerAccess access, ServerLevel level, ServerSubLevelContainer container,
+                       SubLevelPhysicsSystem system, PhysicsPipeline pipeline, double timeStep) {
+        var physicsChunks = access.sablebettertps$physicsChunks();
+        var forcedInhabitedChunks = access.sablebettertps$forcedInhabitedChunks();
+        long now = level.getGameTime();
+        beginTick();
+        expire(level, container, pipeline, physicsChunks, now);
+        var distance = level.getChunkSource().chunkMap.getDistanceManager();
+        if (now >= Long.MIN_VALUE + 20L) {
+            boolean hadForced = !forcedInhabitedChunks.isEmpty();
+            access.sablebettertps$expireForcedInhabitedChunks(now, distance);
+            if (hadForced) invalidateColumnCache();
+        }
+        if (DimensionPhysicsData.of(level).ignoreChunks()) {
+            clearResidents();
+            return;
+        }
+        var forced = container.collectForceLoadedSubLevels();
+        boolean protectPlayers = SableConfig.SUB_LEVELS_WITH_PLAYERS_CANNOT_UNLOAD.getAsBoolean();
+        var unloaded = new LongOpenHashSet();
+        var box = new BoundingBox3d();
+        var bounds = new BoundingBox3i();
+
+        objects: for (var it = system.getArbitraryObjects().iterator(); it.hasNext();) {
+            var object = it.next();
+            object.getBoundingBox(box);
+            box.expand(1.0, box);
+            box.chunkBoundsFrom(bounds);
+            for (int x = bounds.minX(); x <= bounds.maxX(); x++) {
+                for (int z = bounds.minZ(); z <= bounds.maxZ(); z++) {
+                    long key = ChunkPos.asLong(x, z);
+                    if (!isColumnLoaded(level, x, z) || unloaded.contains(key)) {
+                        object.onUnloaded(container.getHoldingChunkMap(), new ChunkPos(x, z));
+                        unloaded.add(key);
+                        it.remove();
+                        continue objects;
+                    }
+                }
+            }
+            for (int x = bounds.minX(); x <= bounds.maxX(); x++) {
+                for (int z = bounds.minZ(); z <= bounds.maxZ(); z++) {
+                    for (int y = Math.max(level.getMinSection(), bounds.minY()); y <= bounds.maxY() && y < level.getMaxSection(); y++) {
+                        SectionPos secPos = SectionPos.of(x, y, z);
+                        boolean freshTicket = !physicsChunks.containsKey(secPos);
+                        var ticket = access.sablebettertps$addTicket(level, pipeline, secPos, x, y, z,
+                                level.getSectionIndexFromSectionY(y), now);
+                        registerTicket(ticket);
+                        if (freshTicket) invalidateColumn(x, z);
+                    }
+                }
+            }
+        }
+
+        var predicted = new BoundingBox3d();
+        var velocity = new Vector3d();
+        // Moving one ship to holding can remove several dependencies from the live list.
+        for (var ship : List.copyOf(container.getAllSubLevels())) {
+            if (ship.isRemoved() || container.getSubLevel(ship.getUniqueId()) != ship) {
+                onSubLevelRemoved(ship, SubLevelRemovalReason.UNLOADED);
+                continue;
+            }
+            box.set(ship.boundingBox());
+            if (ship.lastPose().position().distanceSquared(ship.logicalPose().position()) > 0.05 * 0.05) {
+                system.getPipeline().getLinearVelocity(ship, velocity.zero());
+                predicted.set(box).move(0, Mth.clamp(velocity.y * timeStep, -20.0, 20.0), 0);
+                box.expandTo(predicted);
+            }
+            box.expand(1.0, box);
+            box.chunkBoundsFrom(bounds);
+            var missing = updateShip(access, level, distance, pipeline, ship, box, bounds,
+                    forced.contains(ship), protectPlayers, unloaded, now);
+            if (missing != null) {
+                container.getHoldingChunkMap().moveToUnloaded(ship, missing);
+                invalidateColumnCache();
+                if (!ship.isRemoved() && container.getSubLevel(ship.getUniqueId()) == ship) {
+                    retainProtectedShip(access, level, pipeline, ship, unloaded, now);
+                }
+            }
+        }
+    }
+
+    public static void addTicketForSection(PhysicsTicketEngine residency,
+                                           Map<SectionPos, PhysicsChunkTicket> physicsChunks,
+                                           ServerLevel level, SectionPos pos) {
+        var ticket = physicsChunks.get(pos);
+        long now = level.getGameTime();
+        if (ticket == null) {
+            ticket = new PhysicsChunkTicket(pos, now, null);
+            physicsChunks.put(pos, ticket);
+        } else {
+            ticket.setLastInhabitedTick(now);
+        }
+        if (residency != null) {
+            residency.registerTicket(ticket);
+        }
+    }
+
+    public static Iterable<SubLevel> queryIntersecting(Map<SectionPos, PhysicsChunkTicket> physicsChunks,
+                                                       BoundingBox3dc box) {
+        if (physicsChunks.isEmpty()) return List.of();
+        var hits = new LinkedHashSet<SubLevel>();
+        var bounds = box.chunkBoundsFrom();
+        long dx = (long) bounds.maxX() - bounds.minX() + 1;
+        long dy = (long) bounds.maxY() - bounds.minY() + 1;
+        long dz = (long) bounds.maxZ() - bounds.minZ() + 1;
+        int limit = physicsChunks.size();
+        if (dx <= 0 || dy <= 0 || dz <= 0 || dx > limit || dy > limit || dz > limit || dx * dy * dz > limit) {
+            for (var ticket : physicsChunks.values()) {
+                var pos = ticket.pos();
+                if (pos.x() < bounds.minX() || pos.x() > bounds.maxX() || pos.y() < bounds.minY()
+                        || pos.y() > bounds.maxY() || pos.z() < bounds.minZ() || pos.z() > bounds.maxZ()
+                        || ticket.residentSubLevels() == null) continue;
+                for (var ship : ticket.residentSubLevels()) {
+                    if (ship.boundingBox().intersects(box)) hits.add(ship);
+                }
+            }
+            return hits;
+        }
+        for (int x = bounds.minX(); x <= bounds.maxX(); x++) {
+            for (int z = bounds.minZ(); z <= bounds.maxZ(); z++) {
+                for (int y = bounds.minY(); y <= bounds.maxY(); y++) {
+                    var ticket = physicsChunks.get(SectionPos.of(x, y, z));
+                    if (ticket == null || ticket.residentSubLevels() == null) continue;
+                    for (var ship : ticket.residentSubLevels()) {
+                        if (ship.boundingBox().intersects(box)) hits.add(ship);
+                    }
+                }
+            }
+        }
+        return hits;
     }
 }

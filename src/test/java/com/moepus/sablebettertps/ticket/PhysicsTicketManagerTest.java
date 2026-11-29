@@ -33,7 +33,8 @@ class PhysicsTicketManagerTest {
 
     static void selectors(Path dir) throws Exception {
         var node = WovenClasses.bytecode(PhysicsChunkTicketManager.class);
-        assertTrue(node.interfaces.contains("com/moepus/sablebettertps/ticket/PhysicsTicketEngine$Access"));
+        assertTrue(node.interfaces.contains("com/moepus/sablebettertps/ticket/PhysicsTicketEngine$ManagerAccess"));
+        assertTrue(PhysicsTicketEngine.Access.class.isAssignableFrom(PhysicsChunkTicketManager.class));
         var calls = new HashMap<String, String>();
         for (var method : node.methods) {
             if (!Set.of("addTicket", "inhabitChunk").contains(method.name)) continue;

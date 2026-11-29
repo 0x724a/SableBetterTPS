@@ -42,6 +42,7 @@ final class SourcePins {
             Map.entry(LEAN + "AllocationScope.lean", List.of(
                     JAVA + "assembly/RemovalInFlightAccess.java",
                     JAVA + "assembly/SubLevelAllocationTracker.java",
+                    JAVA + "assembly/SubLevelRemovalOps.java",
                     JAVA + "mixin/lifecycle/SubLevelContainerAllocationMixin.java",
                     JAVA + "mixin/lifecycle/SubLevelContainerLifecycleMixin.java",
                     JAVA + "mixin/lifecycle/ServerSubLevelContainerLifecycleMixin.java",
@@ -60,9 +61,11 @@ final class SourcePins {
                     JAVA + "mixin/rapier/RapierVoxelColliderBakeryMixin.java",
                     JAVA + "rapier/SectionColliderAccess.java",
                     JAVA + "rapier/TransparentCollisionCallback.java",
+                    JAVA + "rapier/VoxelMaterialBakery.java",
                     JAVA + "rapier/VoxelMaterialKey.java",
                     JAVA + "rapier/BodyStates.java",
                     JAVA + "rapier/RapierBridge.java",
+                    JAVA + "rapier/RapierPipelineOps.java",
                     JAVA + "mixin/rapier/Rapier3DMixin.java",
                     JAVA + "mixin/rapier/RapierContraptionAccess.java",
                     JAVA + "mixin/rapier/SubLevelPhysicsSystemMixin.java",
@@ -79,6 +82,7 @@ final class SourcePins {
                     JAVA + "mixin/collision/LevelPlotMixin.java")),
             Map.entry(LEAN + "TrackingSinglePass.lean", List.of(
                     JAVA + "mixin/tracking/SubLevelTrackingSystemMixin.java",
+                    JAVA + "tracking/SubLevelTrackingEngine.java",
                     JAVA + "tracking/PlayerUpdates.java",
                     JAVA + "mixin/tracking/ServerPlayerTrackingMixin.java",
                     JAVA + "tracking/TrackingSyncEventHandler.java")),

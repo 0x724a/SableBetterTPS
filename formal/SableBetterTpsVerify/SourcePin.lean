@@ -1,7 +1,7 @@
 -- Java-Source: src/main/java/com/moepus/sablebettertps/MixinFeature.java sha256:da896f6ddb81d154902e5398bdd3f5ac42671aff2f7d155692e65ed61dfe05b4
 -- Java-Source: src/main/java/com/moepus/sablebettertps/MixinPlugin.java sha256:f096200c229aae6ce9cf6ca81795f706e4cf636d96280507ca3af1093efe73de
 -- Java-Source: src/test/java/com/moepus/sablebettertps/formal/FormalSourcePinTest.java sha256:858dd611e12369d3d2a990b39c7623d442f235c790852b459bb589367e24ab5b
--- Java-Source: src/test/java/com/moepus/sablebettertps/formal/SourcePins.java sha256:6cb2208f8d33ad581e033fa9038fdc9c0fd92f20287ba70256fed2ec8c51154f
+-- Java-Source: src/test/java/com/moepus/sablebettertps/formal/SourcePins.java sha256:c7bb06ba6cb8712bf8c5a9fd13a125ee87042195a846fc45ff9fce335a51593e
 namespace SableBetterTpsVerify.SourcePin
 
 structure Pin where
