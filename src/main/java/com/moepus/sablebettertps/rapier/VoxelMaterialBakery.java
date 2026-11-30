@@ -2,9 +2,8 @@
 package com.moepus.sablebettertps.rapier;
 
 import dev.ryanhcode.sable.api.block.BlockSubLevelCollisionShape;
-import dev.ryanhcode.sable.api.block.BlockWithSubLevelCollisionCallback;
+import dev.ryanhcode.sable.api.physics.callback.BlockSubLevelCollisionCallback;
 import dev.ryanhcode.sable.api.physics.collider.SableCollisionContext;
-import dev.ryanhcode.sable.physics.chunk.VoxelNeighborhoodState;
 import dev.ryanhcode.sable.physics.config.block_properties.PhysicsBlockPropertyHelper;
 import dev.ryanhcode.sable.physics.impl.rapier.collider.PhysicsColliderBlockGetter;
 import dev.ryanhcode.sable.physics.impl.rapier.collider.RapierVoxelColliderData;
@@ -17,33 +16,27 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 public final class VoxelMaterialBakery {
     private VoxelMaterialBakery() {}
 
-    public static RapierVoxelColliderData buildPhysicsDataForBlock(
+    public static VoxelShape resolveShape(ScratchPool<PhysicsColliderBlockGetter> getters, BlockState state, boolean fluid) {
+        if (fluid) return Shapes.block();
+        var getter = getters.acquire();
+        var previous = getter.getBlockState(BlockPos.ZERO);
+        getter.setup(state);
+        try {
+            return state.getBlock() instanceof BlockSubLevelCollisionShape block
+                    ? block.getSubLevelCollisionShape(getter, state)
+                    : state.getCollisionShape(getter, BlockPos.ZERO, SableCollisionContext.get());
+        } finally {
+            getter.setup(previous);
+            getters.release(getter);
+        }
+    }
+
+    public static RapierVoxelColliderData finishMaterial(
             ConcurrentHashMap<BlockState, VoxelMaterialKey> materials,
-            ScratchPool<PhysicsColliderBlockGetter> getters,
-            BlockState state) {
-        var cached = materials.get(state);
-        if (cached != null) return cached.packedId() == 0 ? RapierVoxelColliderData.EMPTY : new RapierVoxelColliderData(cached.packedId() - 1);
-        boolean fluid = VoxelNeighborhoodState.isLiquid(state);
-        VoxelShape shape = Shapes.block();
-        if (!fluid) {
-            var getter = getters.acquire();
-            var previous = getter.getBlockState(BlockPos.ZERO);
-            getter.setup(state);
-            try {
-                shape = state.getBlock() instanceof BlockSubLevelCollisionShape block
-                        ? block.getSubLevelCollisionShape(getter, state)
-                        : state.getCollisionShape(getter, BlockPos.ZERO, SableCollisionContext.get());
-            } finally {
-                getter.setup(previous);
-                getters.release(getter);
-            }
-        }
-        if (shape.isEmpty()) {
-            materials.put(state, VoxelMaterialKey.EMPTY);
-            return RapierVoxelColliderData.EMPTY;
-        }
+            BlockState state, boolean fluid, VoxelShape shape,
+            BlockSubLevelCollisionCallback callback) {
         var material = VoxelMaterialKey.of(PhysicsBlockPropertyHelper.getFriction(state), PhysicsBlockPropertyHelper.getVolume(state),
-                PhysicsBlockPropertyHelper.getRestitution(state), fluid, BlockWithSubLevelCollisionCallback.sable$getCallback(state), shape).shared();
+                PhysicsBlockPropertyHelper.getRestitution(state), fluid, callback, shape).shared();
         materials.put(state, material);
         if (material.packedId() == 0) return RapierVoxelColliderData.EMPTY;
         return new RapierVoxelColliderData(material.packedId() - 1);

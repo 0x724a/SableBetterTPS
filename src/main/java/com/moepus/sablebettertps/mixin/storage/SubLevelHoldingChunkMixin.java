@@ -4,6 +4,7 @@ package com.moepus.sablebettertps.mixin.storage;
 import com.moepus.sablebettertps.storage.*;
 import dev.ryanhcode.sable.sublevel.storage.HoldingSubLevel;
 import dev.ryanhcode.sable.sublevel.storage.holding.SubLevelHoldingChunk;
+import dev.ryanhcode.sable.sublevel.storage.serialization.SubLevelData;
 import it.unimi.dsi.fastutil.objects.*;
 import java.util.*;
 import net.minecraft.server.level.ServerLevel;
@@ -19,6 +20,7 @@ abstract class SubLevelHoldingChunkMixin implements HoldingChunkAccess {
     @Unique private boolean sablebettertps$readFailed;
 
     @Shadow public abstract ChunkPos getChunkPos();
+    @Shadow private static boolean canLoadSubLevel(ServerLevel level, SubLevelData data) { throw new AssertionError(); }
 
     /**
      * @author MoePus
@@ -66,6 +68,16 @@ abstract class SubLevelHoldingChunkMixin implements HoldingChunkAccess {
             if (container == null) return;
             sablebettertps$attach(((HoldingGroupAccess) container.getHoldingChunkMap()).sablebettertps$engine());
         }
+        int before = ready.size();
         sablebettertps$owner.collectReady(loadedHoldingSubLevels, visitedSet, ready);
+        if (ready.size() > before) {
+            for (var it = ready.values().iterator(); it.hasNext();) {
+                var held = it.next();
+                if (!canLoadSubLevel(level, held.data())) {
+                    it.remove();
+                    acceptHoldingSubLevel(held);
+                }
+            }
+        }
     }
 }

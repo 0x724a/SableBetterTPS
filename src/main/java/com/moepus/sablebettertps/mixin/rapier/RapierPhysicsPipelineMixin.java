@@ -52,6 +52,7 @@ abstract class RapierPhysicsPipelineMixin implements SafeMotionReader, PoseHarve
     @Unique private volatile ScratchPool<int[]> sablebettertps$sections;
     @Unique private volatile ScratchPool<double[]> sablebettertps$motions;
     @Unique private volatile ScratchPool<BlockPos.MutableBlockPos> sablebettertps$positions;
+    @Unique private volatile ScratchPool<int[]> sablebettertps$blockUpdates;
     @Unique private final BodyStates sablebettertps$states = new BodyStates();
 
     @Unique
@@ -291,13 +292,32 @@ abstract class RapierPhysicsPipelineMixin implements SafeMotionReader, PoseHarve
         RapierPipelineOps.handleChunkSectionRemoval(level, getSceneHandle(), x, y, z);
     }
 
+    @Unique
+    private ScratchPool<int[]> sablebettertps$blockUpdates() {
+        var pool = sablebettertps$blockUpdates;
+        if (pool != null) return pool;
+        synchronized (this) {
+            if (sablebettertps$blockUpdates == null) sablebettertps$blockUpdates = new ScratchPool<>(8, () -> new int[28]);
+            return sablebettertps$blockUpdates;
+        }
+    }
+
     /** @author MoePus
      * @reason Reuse cached block descriptors and skip neighbor queries for non-dynamic voxels. */
     @Overwrite
     public void handleBlockChange(SectionPos sectionPos, LevelChunkSection section, int x, int y, int z,
                                   BlockState oldState, BlockState newState) {
-        RapierPipelineOps.handleBlockChange(accelerator, (SectionColliderAccess) colliderBakery,
-                sablebettertps$positions(), getSceneHandle(), sectionPos, x, y, z, newState);
+        var updates = sablebettertps$blockUpdates().acquire();
+        try {
+            RapierPipelineOps.computeBlockChanges(accelerator, (SectionColliderAccess) colliderBakery,
+                    sablebettertps$positions(), sectionPos, x, y, z, newState, updates);
+            long handle = getSceneHandle();
+            for (int i = 0; i < 28; i += 4) {
+                Rapier3D.changeBlock(handle, updates[i], updates[i + 1], updates[i + 2], updates[i + 3]);
+            }
+        } finally {
+            sablebettertps$blockUpdates().release(updates);
+        }
     }
 
     @WrapMethod(method = "remove(Ldev/ryanhcode/sable/sublevel/ServerSubLevel;)V")

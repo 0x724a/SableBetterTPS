@@ -60,10 +60,10 @@ public final class RapierPipelineOps {
         return d != SectionColliderAccess.MISS_SENTINEL ? d : bakery.sablebettertps$descriptor(accelerator, state);
     }
 
-    public static void handleBlockChange(LevelAccelerator accelerator, SectionColliderAccess bakery,
-                                         ScratchPool<BlockPos.MutableBlockPos> positions,
-                                         long sceneHandle, SectionPos sectionPos, int x, int y, int z,
-                                         BlockState newState) {
+    public static void computeBlockChanges(LevelAccelerator accelerator, SectionColliderAccess bakery,
+                                           ScratchPool<BlockPos.MutableBlockPos> positions,
+                                           SectionPos sectionPos, int x, int y, int z,
+                                           BlockState newState, int[] out28) {
         accelerator.clearCache();
         int cx = sectionPos.x();
         int cz = sectionPos.z();
@@ -106,7 +106,11 @@ public final class RapierPipelineOps {
                     int zp = worldDescriptor(accelerator, bakery, table, chunk, cx, cz, px, py, pz + 1, scratch);
                     packed = SectionColliderAccess.packVoxel(centerDesc, xn, xp, yn, yp, zn, zp);
                 }
-                Rapier3D.changeBlock(sceneHandle, px, py, pz, packed);
+                int base = i << 2;
+                out28[base] = px;
+                out28[base + 1] = py;
+                out28[base + 2] = pz;
+                out28[base + 3] = packed;
             }
         } finally {
             positions.release(scratch);

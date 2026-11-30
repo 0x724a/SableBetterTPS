@@ -56,15 +56,15 @@ public class RapierRuntimeTest {
     static void sites(Path dir) throws Exception {
         var pipeline = WovenClasses.bytecode(RapierPhysicsPipeline.class);
         assertCall(pipeline, "handleChunkSectionAddition", Rapier3D.class, "addChunk", "(JIII[IZI)V");
-        var ops = WovenClasses.bytecode(RapierPipelineOps.class);
-        assertCall(ops, "handleBlockChange", Rapier3D.class, "changeBlock", "(JIIII)V");
-        var bakery = WovenClasses.bytecode(VoxelMaterialBakery.class);
-        assertCall(bakery, "buildPhysicsDataForBlock", dev.ryanhcode.sable.api.block.BlockSubLevelCollisionShape.class,
-                "getSubLevelCollisionShape", "(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/world/level/block/state/BlockState;)Lnet/minecraft/world/phys/shapes/VoxelShape;");
-        assertCall(bakery, "buildPhysicsDataForBlock", BlockState.class, "getCollisionShape",
-                "(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/phys/shapes/CollisionContext;)Lnet/minecraft/world/phys/shapes/VoxelShape;");
+        assertCall(pipeline, "handleBlockChange", Rapier3D.class, "changeBlock", "(JIIII)V");
+        var bakery = WovenClasses.bytecode(RapierVoxelColliderBakery.class);
         assertCall(bakery, "buildPhysicsDataForBlock", BlockWithSubLevelCollisionCallback.class,
                 "sable$getCallback", "(Lnet/minecraft/world/level/block/state/BlockState;)Ldev/ryanhcode/sable/api/physics/callback/BlockSubLevelCollisionCallback;");
+        var helper = WovenClasses.bytecode(VoxelMaterialBakery.class);
+        assertCall(helper, "resolveShape", dev.ryanhcode.sable.api.block.BlockSubLevelCollisionShape.class,
+                "getSubLevelCollisionShape", "(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/world/level/block/state/BlockState;)Lnet/minecraft/world/phys/shapes/VoxelShape;");
+        assertCall(helper, "resolveShape", BlockState.class, "getCollisionShape",
+                "(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/phys/shapes/CollisionContext;)Lnet/minecraft/world/phys/shapes/VoxelShape;");
     }
 
     public static void assertCall(ClassNode node, String caller, Class<?> owner, String name, String desc) {

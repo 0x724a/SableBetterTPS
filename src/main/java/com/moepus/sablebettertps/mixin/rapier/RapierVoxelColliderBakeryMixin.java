@@ -5,6 +5,8 @@ import com.moepus.sablebettertps.rapier.ScratchPool;
 import com.moepus.sablebettertps.rapier.SectionColliderAccess;
 import com.moepus.sablebettertps.rapier.VoxelMaterialBakery;
 import com.moepus.sablebettertps.rapier.VoxelMaterialKey;
+import dev.ryanhcode.sable.api.block.BlockWithSubLevelCollisionCallback;
+import dev.ryanhcode.sable.physics.chunk.VoxelNeighborhoodState;
 import dev.ryanhcode.sable.physics.impl.rapier.collider.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
@@ -39,7 +41,16 @@ abstract class RapierVoxelColliderBakeryMixin implements SectionColliderAccess {
      */
     @Overwrite
     private RapierVoxelColliderData buildPhysicsDataForBlock(BlockState state) {
-        return VoxelMaterialBakery.buildPhysicsDataForBlock(sablebettertps$materials, sablebettertps$getters(), state);
+        var cached = sablebettertps$materials.get(state);
+        if (cached != null) return cached.packedId() == 0 ? RapierVoxelColliderData.EMPTY : new RapierVoxelColliderData(cached.packedId() - 1);
+        boolean fluid = VoxelNeighborhoodState.isLiquid(state);
+        var shape = VoxelMaterialBakery.resolveShape(sablebettertps$getters(), state, fluid);
+        if (shape.isEmpty()) {
+            sablebettertps$materials.put(state, VoxelMaterialKey.EMPTY);
+            return RapierVoxelColliderData.EMPTY;
+        }
+        var callback = BlockWithSubLevelCollisionCallback.sable$getCallback(state);
+        return VoxelMaterialBakery.finishMaterial(sablebettertps$materials, state, fluid, shape, callback);
     }
 
     @Override

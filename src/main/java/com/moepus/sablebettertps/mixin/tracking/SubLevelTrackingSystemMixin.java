@@ -44,7 +44,16 @@ abstract class SubLevelTrackingSystemMixin implements TrackingPurgeAccess, SubLe
      * @reason Collect membership, bounds and pre-plugin interpolation changes in container order with isolated tick frames. */
     @Overwrite
     public void tick(SubLevelContainer container) {
-        sablebettertps$engine.tick(this, container);
+        var frame = sablebettertps$engine.beginTick(this, container);
+        try {
+            var removals = frame.removals();
+            for (int i = 0; i < removals.size(); i += 2) {
+                sendRemoval(VeilPacketManager.player((ServerPlayer) removals.get(i)), (ServerSubLevel) removals.get(i + 1));
+            }
+            sablebettertps$engine.finishTick(this, container, frame);
+        } finally {
+            sablebettertps$engine.endTick(frame);
+        }
     }
 
     @Override

@@ -38,23 +38,42 @@ public final class SubLevelTrackingEngine {
         long sablebettertps$subLevelLong(ServerSubLevel ship, SubLevelContainer container);
     }
 
+    public static final class TickFrame {
+        final boolean root;
+        final Object2ObjectOpenHashMap<UUID, PlayerUpdates> players;
+        final PlayerUpdates.StagedFrame staged;
+        final ObjectArrayList<Object> removals;
+        List<? extends SubLevel> ships;
+
+        TickFrame(boolean root, Object2ObjectOpenHashMap<UUID, PlayerUpdates> players,
+                  PlayerUpdates.StagedFrame staged, ObjectArrayList<Object> removals) {
+            this.root = root;
+            this.players = players;
+            this.staged = staged;
+            this.removals = removals;
+        }
+
+        public ObjectArrayList<Object> removals() {
+            return removals;
+        }
+    }
+
     private final Object2ObjectOpenHashMap<UUID, PlayerUpdates> players = new Object2ObjectOpenHashMap<>();
     private final PlayerUpdates.StagedFrame staged = new PlayerUpdates.StagedFrame();
+    private final ObjectArrayList<Object> rootRemovals = new ObjectArrayList<>();
+    private final TickFrame rootTickFrame = new TickFrame(true, players, staged, rootRemovals);
     private final ObjectArrayList<PlayerUpdates.OutboundFrame> deferred = new ObjectArrayList<>();
     private int tickDepth;
 
-    public void tick(Access access, SubLevelContainer container) {
+    public TickFrame beginTick(Access access, SubLevelContainer container) {
         boolean rootFrame = tickDepth++ == 0;
-        Object2ObjectOpenHashMap<UUID, PlayerUpdates> framePlayers =
-                rootFrame ? players : new Object2ObjectOpenHashMap<>();
-        PlayerUpdates.StagedFrame frameStaged =
-                rootFrame ? staged : new PlayerUpdates.StagedFrame();
-        ServerLevel level = access.sablebettertps$level();
-        List<SubLevel> additionQueue = access.sablebettertps$additionQueue();
-        Set<UUID> currentlyUpdatingPlayers = access.sablebettertps$currentlyUpdatingPlayers();
-        Set<UUID> pluginNeededPlayers = access.sablebettertps$pluginNeededPlayers();
-        List<SubLevelTrackingPlugin> plugins = access.sablebettertps$plugins();
+        TickFrame frame = rootFrame
+                ? rootTickFrame
+                : new TickFrame(false, new Object2ObjectOpenHashMap<>(), new PlayerUpdates.StagedFrame(), new ObjectArrayList<>());
         try {
+            var framePlayers = frame.players;
+            var level = access.sablebettertps$level();
+            var additionQueue = access.sablebettertps$additionQueue();
             var levelPlayers = level.players();
             for (int i = 0; i < levelPlayers.size(); i++) {
                 var player = levelPlayers.get(i);
@@ -87,7 +106,7 @@ public final class SubLevelTrackingEngine {
             additionQueue.clear();
 
             var ships = container.getAllSubLevels();
-            int activePlayerCount = framePlayers.size();
+            frame.ships = ships;
             for (int i = 0; i < ships.size(); i++) {
                 var ship = (ServerSubLevel) ships.get(i);
                 if (ship.isRemoved()) continue;
@@ -97,142 +116,170 @@ public final class SubLevelTrackingEngine {
                     var updates = framePlayers.get(it.next());
                     if (updates == null) it.remove();
                     else if (!access.sablebettertps$shouldLoad(updates.player, pos)) {
-                        access.sablebettertps$sendRemoval(VeilPacketManager.player(updates.player), ship);
+                        frame.removals.add(updates.player);
+                        frame.removals.add(ship);
                         it.remove();
                     }
                 }
-                if (activePlayerCount > 0 && (!(tracking instanceof Set<?>) || tracking.size() < activePlayerCount)) {
-                    for (var updates : framePlayers.values()) {
-                        var player = updates.player;
-                        if (access.sablebettertps$shouldLoad(player, pos) && !tracking.contains(updates.uuid)) {
-                            tracking.add(updates.uuid);
-                            access.sablebettertps$sendFullSync(player, ship, null);
-                        }
+            }
+            return frame;
+        } catch (Throwable t) {
+            endTick(frame);
+            throw t;
+        }
+    }
+
+    public void finishTick(Access access, SubLevelContainer container, TickFrame frame) {
+        var framePlayers = frame.players;
+        var frameStaged = frame.staged;
+        boolean rootFrame = frame.root;
+        ServerLevel level = access.sablebettertps$level();
+        Set<UUID> currentlyUpdatingPlayers = access.sablebettertps$currentlyUpdatingPlayers();
+        Set<UUID> pluginNeededPlayers = access.sablebettertps$pluginNeededPlayers();
+        List<SubLevelTrackingPlugin> plugins = access.sablebettertps$plugins();
+
+        var ships = frame.ships;
+        int activePlayerCount = framePlayers.size();
+        for (int i = 0; i < ships.size(); i++) {
+            var ship = (ServerSubLevel) ships.get(i);
+            if (ship.isRemoved()) continue;
+            var tracking = ship.getTrackingPlayers();
+            var pos = ship.logicalPose().position();
+            if (activePlayerCount > 0 && (!(tracking instanceof Set<?>) || tracking.size() < activePlayerCount)) {
+                for (var updates : framePlayers.values()) {
+                    var player = updates.player;
+                    if (access.sablebettertps$shouldLoad(player, pos) && !tracking.contains(updates.uuid)) {
+                        tracking.add(updates.uuid);
+                        access.sablebettertps$sendFullSync(player, ship, null);
                     }
                 }
             }
+        }
 
-            // Classify motion/stop and freeze primitive pose/velocity BEFORE invoking tracking plugins without allocating payload objects.
-            for (var sub : ships) {
-                var ship = (ServerSubLevel) sub;
-                if (ship.isRemoved()) continue;
-                var bounds = ship.getPlot().getBoundingBox();
-                if (!bounds.equals(ship.lastNetworkedBoundingBox())) {
-                    ship.lastNetworkedBoundingBox().set(bounds);
-                    ship.playerSink().sendPacket(new ClientboundChangeBoundsSubLevelPacket(
-                            access.sablebettertps$subLevelLong(ship, container), bounds));
-                }
-                var pose = ship.logicalPose();
-                boolean moving = !pose.withinTolerance(ship.lastNetworkedPose(), 0.015 / 16, Math.toRadians(0.015));
-                if (moving) {
-                    ship.lastNetworkedPose().set(pose);
-                    ship.setLastNetworkedStopped(false);
-                    frameStaged.stageMove(ship, access.sablebettertps$subLevelLong(ship, container),
-                            pose, ship.latestLinearVelocity, ship.latestAngularVelocity);
-                } else if (!ship.getLastNetworkedStopped()) {
-                    ship.setLastNetworkedStopped(true);
-                    frameStaged.stageStop(ship, access.sablebettertps$subLevelLong(ship, container));
-                }
+        // Classify motion/stop and freeze primitive pose/velocity BEFORE invoking tracking plugins without allocating payload objects.
+        for (var sub : ships) {
+            var ship = (ServerSubLevel) sub;
+            if (ship.isRemoved()) continue;
+            var bounds = ship.getPlot().getBoundingBox();
+            if (!bounds.equals(ship.lastNetworkedBoundingBox())) {
+                ship.lastNetworkedBoundingBox().set(bounds);
+                ship.playerSink().sendPacket(new ClientboundChangeBoundsSubLevelPacket(
+                        access.sablebettertps$subLevelLong(ship, container), bounds));
             }
+            var pose = ship.logicalPose();
+            boolean moving = !pose.withinTolerance(ship.lastNetworkedPose(), 0.015 / 16, Math.toRadians(0.015));
+            if (moving) {
+                ship.lastNetworkedPose().set(pose);
+                ship.setLastNetworkedStopped(false);
+                frameStaged.stageMove(ship, access.sablebettertps$subLevelLong(ship, container),
+                        pose, ship.latestLinearVelocity, ship.latestAngularVelocity);
+            } else if (!ship.getLastNetworkedStopped()) {
+                ship.setLastNetworkedStopped(true);
+                frameStaged.stageStop(ship, access.sablebettertps$subLevelLong(ship, container));
+            }
+        }
 
-            long now = System.currentTimeMillis();
-            long lastSendMs = access.sablebettertps$lastSendMs();
-            int elapsed = lastSendMs == -1 ? (int) (1000 / level.getServer().tickRateManager().tickrate()) : (int) (now - lastSendMs);
-            access.sablebettertps$setLastSendMs(now);
-            Set<UUID> frameNeeded = rootFrame ? pluginNeededPlayers : new HashSet<>();
-            frameNeeded.clear();
-            for (var plugin : plugins) for (var uuid : plugin.neededPlayers()) frameNeeded.add(uuid);
-            int tickId = access.sablebettertps$nextInterpolationTick();
-            PlayerUpdates.OutboundFrame deferredSlot = null;
-            if (!rootFrame) {
-                deferredSlot = new PlayerUpdates.OutboundFrame(elapsed, tickId);
-                deferred.add(deferredSlot);
-            }
-            Set<UUID> preUpdating = plugins.isEmpty() ? null : new HashSet<>(currentlyUpdatingPlayers);
-            if (!plugins.isEmpty()) {
-                currentlyUpdatingPlayers.addAll(frameNeeded);
-                if (!framePlayers.isEmpty()) {
-                    for (int i = 0, n = frameStaged.size(); i < n; i++) {
-                        var ship = frameStaged.ship(i);
-                        if (ship.isRemoved() || container.getSubLevel(ship.getUniqueId()) != ship) continue;
-                        for (var uuid : ship.getTrackingPlayers()) {
-                            var u = framePlayers.get(uuid);
-                            if (u != null && u.player != null) currentlyUpdatingPlayers.add(uuid);
-                        }
-                    }
-                }
-            }
-            int expectedNextTick = access.sablebettertps$interpolationTick();
-            for (var plugin : plugins) plugin.sendTrackingData(tickId);
-            boolean hadNestedTick = access.sablebettertps$interpolationTick() != expectedNextTick;
-            if (!hadNestedTick && preUpdating != null) {
-                currentlyUpdatingPlayers.clear();
-                currentlyUpdatingPlayers.addAll(preUpdating);
-            }
-
-            Set<UUID> activeUpdating = hadNestedTick && preUpdating != null ? preUpdating : currentlyUpdatingPlayers;
+        long now = System.currentTimeMillis();
+        long lastSendMs = access.sablebettertps$lastSendMs();
+        int elapsed = lastSendMs == -1 ? (int) (1000 / level.getServer().tickRateManager().tickrate()) : (int) (now - lastSendMs);
+        access.sablebettertps$setLastSendMs(now);
+        Set<UUID> frameNeeded = rootFrame ? pluginNeededPlayers : new HashSet<>();
+        frameNeeded.clear();
+        for (var plugin : plugins) for (var uuid : plugin.neededPlayers()) frameNeeded.add(uuid);
+        int tickId = access.sablebettertps$nextInterpolationTick();
+        PlayerUpdates.OutboundFrame deferredSlot = null;
+        if (!rootFrame) {
+            deferredSlot = new PlayerUpdates.OutboundFrame(elapsed, tickId);
+            deferred.add(deferredSlot);
+        }
+        Set<UUID> preUpdating = plugins.isEmpty() ? null : new HashSet<>(currentlyUpdatingPlayers);
+        if (!plugins.isEmpty()) {
+            currentlyUpdatingPlayers.addAll(frameNeeded);
             if (!framePlayers.isEmpty()) {
                 for (int i = 0, n = frameStaged.size(); i < n; i++) {
                     var ship = frameStaged.ship(i);
                     if (ship.isRemoved() || container.getSubLevel(ship.getUniqueId()) != ship) continue;
-                    var tracking = ship.getTrackingPlayers();
-                    if (tracking.isEmpty()) continue;
-                    boolean moving = frameStaged.isMoving(i);
-                    long plotId = frameStaged.plotId(i);
-                    ClientboundSableSnapshotDualPacket.Entry entry = null;
-                    for (var uuid : tracking) {
-                        var updates = framePlayers.get(uuid);
-                        if (updates == null || updates.player == null) continue;
-                        activeUpdating.add(uuid);
-                        if (moving) {
-                            if (entry == null) entry = frameStaged.buildEntry(i);
-                            updates.moves.add(entry);
-                        } else {
-                            updates.stops.add(plotId);
-                        }
+                    for (var uuid : ship.getTrackingPlayers()) {
+                        var u = framePlayers.get(uuid);
+                        if (u != null && u.player != null) currentlyUpdatingPlayers.add(uuid);
                     }
                 }
             }
-
-            activeUpdating.addAll(frameNeeded);
-            for (var it = activeUpdating.iterator(); it.hasNext();) {
-                var id = it.next();
-                var updates = framePlayers.get(id);
-                if (updates == null || updates.player == null || updates.player.serverLevel() != level || updates.player.hasDisconnected()) {
-                    it.remove();
-                } else if (!updates.pending()) {
-                    boolean stop = !frameNeeded.contains(id);
-                    if (deferredSlot != null) {
-                        deferredSlot.recordIdle(updates.player, stop);
-                    } else {
-                        updates.player.connection.send(new ClientboundCustomPayloadPacket(
-                                new ClientboundSableSnapshotInfoDualPacket(elapsed, tickId, stop)));
-                    }
-                    if (stop) it.remove();
-                }
-            }
-
-            SableUDPServer udp = deferredSlot == null ? SableUDPServer.getServer(level.getServer()) : null;
-            for (var updates : framePlayers.values()) {
-                if (updates.pending() && updates.player != null && updates.player.serverLevel() == level && !updates.player.hasDisconnected()) {
-                    if (deferredSlot != null) deferredSlot.recordBatch(updates);
-                    else updates.send(udp, elapsed, tickId);
-                }
-            }
-            if (rootFrame && !deferred.isEmpty()) {
-                SableUDPServer flushUdp = SableUDPServer.getServer(level.getServer());
-                for (int i = 0; i < deferred.size(); i++) {
-                    deferred.get(i).flush(level, flushUdp);
-                }
-                deferred.clear();
-            }
-        } finally {
-            if (--tickDepth == 0) {
-                deferred.clear();
-            }
-            frameStaged.clear();
-            for (var updates : framePlayers.values()) updates.clear();
         }
+        int expectedNextTick = access.sablebettertps$interpolationTick();
+        for (var plugin : plugins) plugin.sendTrackingData(tickId);
+        boolean hadNestedTick = access.sablebettertps$interpolationTick() != expectedNextTick;
+        if (!hadNestedTick && preUpdating != null) {
+            currentlyUpdatingPlayers.clear();
+            currentlyUpdatingPlayers.addAll(preUpdating);
+        }
+
+        Set<UUID> activeUpdating = hadNestedTick && preUpdating != null ? preUpdating : currentlyUpdatingPlayers;
+        if (!framePlayers.isEmpty()) {
+            for (int i = 0, n = frameStaged.size(); i < n; i++) {
+                var ship = frameStaged.ship(i);
+                if (ship.isRemoved() || container.getSubLevel(ship.getUniqueId()) != ship) continue;
+                var tracking = ship.getTrackingPlayers();
+                if (tracking.isEmpty()) continue;
+                boolean moving = frameStaged.isMoving(i);
+                long plotId = frameStaged.plotId(i);
+                ClientboundSableSnapshotDualPacket.Entry entry = null;
+                for (var uuid : tracking) {
+                    var updates = framePlayers.get(uuid);
+                    if (updates == null || updates.player == null) continue;
+                    activeUpdating.add(uuid);
+                    if (moving) {
+                        if (entry == null) entry = frameStaged.buildEntry(i);
+                        updates.moves.add(entry);
+                    } else {
+                        updates.stops.add(plotId);
+                    }
+                }
+            }
+        }
+
+        activeUpdating.addAll(frameNeeded);
+        for (var it = activeUpdating.iterator(); it.hasNext();) {
+            var id = it.next();
+            var updates = framePlayers.get(id);
+            if (updates == null || updates.player == null || updates.player.serverLevel() != level || updates.player.hasDisconnected()) {
+                it.remove();
+            } else if (!updates.pending()) {
+                boolean stop = !frameNeeded.contains(id);
+                if (deferredSlot != null) {
+                    deferredSlot.recordIdle(updates.player, stop);
+                } else {
+                    updates.player.connection.send(new ClientboundCustomPayloadPacket(
+                            new ClientboundSableSnapshotInfoDualPacket(elapsed, tickId, stop)));
+                }
+                if (stop) it.remove();
+            }
+        }
+
+        SableUDPServer udp = deferredSlot == null ? SableUDPServer.getServer(level.getServer()) : null;
+        for (var updates : framePlayers.values()) {
+            if (updates.pending() && updates.player != null && updates.player.serverLevel() == level && !updates.player.hasDisconnected()) {
+                if (deferredSlot != null) deferredSlot.recordBatch(updates);
+                else updates.send(udp, elapsed, tickId);
+            }
+        }
+        if (rootFrame && !deferred.isEmpty()) {
+            SableUDPServer flushUdp = SableUDPServer.getServer(level.getServer());
+            for (int i = 0; i < deferred.size(); i++) {
+                deferred.get(i).flush(level, flushUdp);
+            }
+            deferred.clear();
+        }
+    }
+
+    public void endTick(TickFrame frame) {
+        if (--tickDepth == 0) {
+            deferred.clear();
+        }
+        frame.ships = null;
+        frame.removals.clear();
+        frame.staged.clear();
+        for (var updates : frame.players.values()) updates.clear();
     }
 
     public void purgePlayer(Access access, SubLevelContainer container, UUID playerUuid) {
