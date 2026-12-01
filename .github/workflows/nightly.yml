@@ -1,0 +1,50 @@
+name: Nightly
+on: [workflow_dispatch, pull_request, pull_request_review, push, release] # Manual trigger
+
+permissions:
+  contents: write
+
+env:
+  MAVEN_USERNAME: ${{ secrets.MAVEN_USERNAME }}
+  MAVEN_PWD: ${{ secrets.MAVEN_PWD }}
+  CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
+  GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+  RELEASE_STAT: "NIGHTLY_BUILD"
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    container:
+      image: mcr.microsoft.com/openjdk/jdk:21-ubuntu
+      options: --user root
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: 'graalvm'
+          java-version: '25'
+          cache: 'gradle'
+          cache-dependency-path: | # optional
+            **/*.gradle*
+      - name: Cache Gradle packages
+        uses: actions/cache@v4
+        with:
+          key: jvm-${{ runner.os }}-gradle #-${{ hashFiles('**/*.gradle*') }}
+          path: |
+            **/*.gradle*
+
+      - run: chmod +x ./gradlew
+
+      - run: ./gradlew build
+      - run: ./gradlew jar
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Artifacts
+          path: versions/*/build/libs/
+          if-no-files-found: warn
+          retention-days: 90
+          compression-level: 9
+          overwrite: false
+          include-hidden-files: false
